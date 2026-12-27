@@ -7,7 +7,7 @@ use glam::DVec3;
 
 use crate::bodies::{Bindings, Bodies, Epoch};
 use crate::clock::Clock;
-use crate::direct::ErrorStats;
+use crate::direct::{ErrorStats, relative_error};
 use crate::gpu::{Bind, Gpu, Kernel, Profiler, Readback};
 use crate::rng::Rng;
 use crate::scenario::cosmology::RADIUS;
@@ -161,15 +161,28 @@ impl Monitor {
         self.verify_requested || self.verifying.is_some()
     }
 
-    /// Energy error of a measurement, relative to the initial energy. Comoving runs start from
-    /// next to nothing, so theirs is relative to the present binding energy `a |W|` instead.
-    pub fn energy_error(&self, d: &Diagnostics) -> f64 {
+    /// What energy errors are relative to: the initial energy, unless its kinetic and potential
+    /// parts happen to cancel. Comoving runs start from next to nothing, so they are compared with
+    /// their present binding energy `a |W|` instead. Zero if no body with a mass pulls another.
+    pub fn energy_scale(&self) -> f64 {
         let (Some(first), Some(last)) = (self.history.first(), self.history.last()) else {
             return 0.0;
         };
-        let comoving = self.cosmic_work.is_some();
-        let scale = if comoving { last.time * last.potential } else { first.energy };
-        (d.energy - first.energy) / scale.abs()
+        if self.cosmic_work.is_some() {
+            (last.time * last.potential).abs()
+        } else if first.potential == 0.0 {
+            0.0
+        } else {
+            first.energy.abs().max(0.01 * (first.kinetic + first.potential.abs()))
+        }
+    }
+
+    /// Energy error of a measurement, relative to `energy_scale`.
+    pub fn energy_error(&self, d: &Diagnostics) -> f64 {
+        match (self.history.first(), self.energy_scale()) {
+            (Some(first), scale) if scale > 0.0 => (d.energy - first.energy) / scale,
+            _ => 0.0,
+        }
     }
 
     pub fn can_measure(&self) -> bool {
@@ -352,7 +365,7 @@ fn compare(step: u64, data: &[f32]) -> Verification {
             };
             let a = DVec3::new(sum(0), sum(1), sum(2));
             let b = DVec3::from_array([0, 1, 2].map(|k| f64::from(tree[t * 4 + k])));
-            (a - b).length() / a.length()
+            relative_error(b, a)
         })
         .collect();
     errors.sort_by(f64::total_cmp);

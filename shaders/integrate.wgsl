@@ -21,7 +21,7 @@ fn kick_drift(@builtin(global_invocation_id) id: vec3u) {
         let v = vel[i].xyz + imm.kick * (acc[i].xyz + imm.background * x);
         let tag = u32(vel[i].w);
         let old = f32(tag >> TAG_SPACING_SHIFT);
-        let now = (log2(SPACING_PER_RADIUS * group_sphere[i / GROUP].w) + 16.0) * 64.0;
+        let now = (log2(max(SPACING_PER_RADIUS * group_sphere[i / GROUP].w, 1e-9)) + 16.0) * 64.0;
         let spacing = u32(clamp(round(old + 0.1 * (now - old)), 0.0, 2047.0));
         let low = tag & ((1u << TAG_SPACING_SHIFT) - 1u);
         vel[i] = vec4f(v, f32(spacing << TAG_SPACING_SHIFT | low));

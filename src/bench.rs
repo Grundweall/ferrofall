@@ -20,8 +20,11 @@ const SAMPLES: usize = 8;
 pub fn run(scenario: Scenario, bodies: Option<usize>, tolerance: Option<f32>) -> Result<()> {
     let gpu = start()?;
     header(scenario.name());
+    if let Scenario::File(_) = scenario {
+        return row(&gpu, scenario.slug(), scenario, 0, tolerance);
+    }
     for n in bodies.map_or(vec![1 << 16, 1 << 18, 1 << 20, 1 << 22], |n| vec![n]) {
-        row(&gpu, &grouped(n as u64), scenario, n, tolerance);
+        row(&gpu, &grouped(n as u64), scenario, n, tolerance)?;
     }
     Ok(())
 }
@@ -31,15 +34,15 @@ pub fn report() -> Result<()> {
     let gpu = start()?;
     header("Bodies");
     for k in [16, 18, 20, 22, 23, 24] {
-        row(&gpu, &grouped(1 << k), Scenario::Merger, 1 << k, None);
+        row(&gpu, &grouped(1 << k), Scenario::Merger, 1 << k, None)?;
     }
     header("Tolerance");
     for tolerance in [2.0, 0.5, 0.1, 0.02, 4e-3, 1e-3] {
-        row(&gpu, &tolerance.to_string(), Scenario::Merger, 1 << 20, Some(tolerance));
+        row(&gpu, &tolerance.to_string(), Scenario::Merger, 1 << 20, Some(tolerance))?;
     }
     header("Scenario");
     for scenario in Scenario::ALL {
-        row(&gpu, scenario.name(), scenario, 1 << 20, None);
+        row(&gpu, scenario.name(), scenario, 1 << 20, None)?;
     }
     Ok(())
 }
@@ -61,8 +64,8 @@ fn header(subject: &str) {
     println!("|{:-<20}|{}", ":", "-------:|".repeat(6) + &"--------:|".repeat(4));
 }
 
-fn row(gpu: &Gpu, label: &str, scenario: Scenario, n: usize, tolerance: Option<f32>) {
-    let setup = scenario.build(n, 1);
+fn row(gpu: &Gpu, label: &str, scenario: Scenario, n: usize, tolerance: Option<f32>) -> Result<()> {
+    let setup = scenario.build(n, 1)?;
     let mut sim = Simulation::new(gpu, &setup);
     sim.accuracy.tolerance = tolerance.unwrap_or(setup.tolerance);
     let mut prof = Profiler::new(gpu);
@@ -102,4 +105,5 @@ fn row(gpu: &Gpu, label: &str, scenario: Scenario, n: usize, tolerance: Option<f
         "| {label:<18} | {sort:>6.2} | {tree:>6.2} | {walk:>6.2} | {far:>6.2} | {near:>6.2} | {other:>6.2} | {step:>7.2} | {rate:>7.1} | {:>7.1e} | {:>7.1e} |",
         errors.median, errors.p99,
     );
+    Ok(())
 }

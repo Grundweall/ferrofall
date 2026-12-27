@@ -6,6 +6,7 @@ use egui::{
 use ferrofall::camera::Camera;
 use ferrofall::gpu::{Gpu, Profiler};
 use ferrofall::render::Look;
+use ferrofall::scenario::file::Source;
 use ferrofall::scenario::{Coloring, Scenario, Setup};
 use ferrofall::sim::Simulation;
 use ferrofall::ui::{self, Action, Controls, Overlay, Status, World};
@@ -27,7 +28,7 @@ const PANEL: Pos2 = pos2(150.0, 940.0);
 impl Bench {
     fn new() -> Self {
         let gpu = Gpu::headless().unwrap();
-        let setup = Scenario::Merger.build(4096, 1);
+        let setup = Scenario::Merger.build(4096, 1).unwrap();
         let mut sim = Simulation::new(&gpu, &setup);
         sim.monitor.request_verification();
         sim.run(&gpu, &mut Profiler::disabled(), 9);
@@ -43,6 +44,7 @@ impl Bench {
             sim,
             controls: Controls {
                 scenario: Scenario::Merger,
+                file: None,
                 bodies: 4096,
                 seed: 1,
                 paused: false,
@@ -141,6 +143,24 @@ fn keys_do_what_the_help_says() {
         seen.push(b.controls.overlay);
     }
     assert_eq!(seen, [Overlay::Clock, Overlay::Nothing, Overlay::Panels]);
+}
+
+/// The example file, from the panel to the way back from a built-in scenario.
+#[test]
+fn files_stay_within_reach() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/figure-eight.csv");
+    let source: &Source = Box::leak(Box::new(Source::new(path.as_ref(), 1.0, None)));
+    let mut b = Bench::new();
+    assert_eq!(b.press(Key::Num0), [], "there is no file to go to");
+    b.setup = Scenario::File(source).build(0, 0).unwrap();
+    b.sim = Simulation::new(&Gpu::headless().unwrap(), &b.setup);
+    (b.controls.file, b.controls.scenario) = (Some(source), Scenario::File(source));
+    assert_eq!(b.frame(vec![]), []);
+    assert_eq!(b.sim.accuracy.tolerance, b.setup.tolerance, "within the range of its slider");
+    assert_eq!(b.press(Key::Num2), [Action::Load]);
+    assert_eq!(b.controls.scenario, Scenario::Spiral);
+    assert_eq!(b.press(Key::Num0), [Action::Load]);
+    assert_eq!(b.controls.scenario, Scenario::File(source));
 }
 
 #[test]

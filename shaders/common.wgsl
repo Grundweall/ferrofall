@@ -2,6 +2,8 @@
 //   NS          particles per leaf (power of two)
 //   NT          particles per target group (power of two, >= NS)
 //   SUB_SHIFT   levels from a leaf up to the quarter-group nodes
+//   WEIGHED     true if masses may differ by any factor and may be zero, false if they are similar
+//   TOTAL_MASS  their sum
 //
 // Tree layout: an implicit binary heap over the Hilbert-sorted particle array. Node 1 is the
 // root, node h has children 2h and 2h+1, and leaf k is node `leaf_base + k` holding particles
@@ -25,16 +27,17 @@ struct Params {
 // Cutting the expansions off leaves an error of about M (reach / d)^4 / (d - reach)^2 in the
 // worst place, where the two come closest. It must stay below `limit`, the tolerance times the
 // local pull: the cheapest way to a given accuracy is to let all interactions contribute equally
-// to the error. Masses are in units of the total. Every node of a level holds the same number of
-// particles, so its share is known without looking it up.
+// to the error. Masses are in units of the total, and `rarity` is one over the node's share. Every
+// node of a level holds the same number of particles, so with similar masses the share is known
+// without looking it up.
 //
 // That works because errors come with random signs. They do not where a whole galaxy is seen from
 // one side through expansions that barely converge, so `reach / d` has a limit of its own.
-fn far_enough(reach: f32, d2: f32, level: u32, limit: f32) -> bool {
+fn far_enough(reach: f32, d2: f32, rarity: f32, limit: f32) -> bool {
     let d = sqrt(d2);
     let gap = d - reach;
     let r2 = reach * reach;
-    return reach < 0.9 * d && r2 * r2 < limit * f32(1u << level) * d2 * d2 * gap * gap;
+    return reach < 0.9 * d && r2 * r2 < limit * rarity * d2 * d2 * gap * gap;
 }
 
 // Multipole moments about the centre of mass (the dipole vanishes there). Raw second and third

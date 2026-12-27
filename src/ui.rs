@@ -11,7 +11,8 @@ use crate::camera::Camera;
 use crate::monitor::MEASURE_EVERY;
 use crate::plot::{self, INK, MUTED, Part};
 use crate::render::Look;
-use crate::scenario::{Coloring, Kind, Scenario, Setup, Units};
+use crate::scenario::file::Source;
+use crate::scenario::{Coloring, Kind, Scenario, Setup, Units, short};
 use crate::sim::Simulation;
 use crate::solver::{GROUP, LEAF};
 
@@ -45,6 +46,8 @@ pub enum Overlay {
 /// What the user has asked for, apart from what lives in the simulation itself.
 pub struct Controls {
     pub scenario: Scenario,
+    /// Offered next to the built-in scenarios.
+    pub file: Option<&'static Source>,
     pub bodies: usize,
     pub seed: u64,
     pub paused: bool,
@@ -239,6 +242,12 @@ fn keyboard(
                 }
             }
             Key::C | Key::D | Key::F | Key::Home => look_keys.push(key),
+            Key::Num0 => {
+                if let Some(source) = controls.file {
+                    controls.scenario = Scenario::File(source);
+                    actions.push(Action::Load);
+                }
+            }
             _ => {
                 let numbers =
                     [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7];
@@ -306,7 +315,8 @@ fn control_panel(
         .width(ui.available_width())
         .selected_text(RichText::new(controls.scenario.name()).size(15.0).strong())
         .show_ui(ui, |ui| {
-            for scenario in Scenario::ALL {
+            let file = controls.file.map(Scenario::File);
+            for scenario in file.into_iter().chain(Scenario::ALL) {
                 ui.selectable_value(&mut controls.scenario, scenario, scenario.name());
             }
         });
@@ -315,15 +325,20 @@ fn control_panel(
     ui.horizontal(|ui| {
         caption_cell(ui, "Bodies");
         let current = controls.bodies;
-        egui::ComboBox::from_id_salt("bodies")
-            .width(ui.available_width())
-            .selected_text(grouped(current as u64))
-            .show_ui(ui, |ui| {
-                for log in 12..=23 {
-                    let n = 1usize << log;
-                    ui.selectable_value(&mut controls.bodies, n, grouped(n as u64));
-                }
-            });
+        if let Scenario::File(_) = controls.scenario {
+            let count = world.as_ref().map(|w| grouped(w.setup.count as u64));
+            ui.label(count.unwrap_or("\u{2013}".into()));
+        } else {
+            egui::ComboBox::from_id_salt("bodies")
+                .width(ui.available_width())
+                .selected_text(grouped(current as u64))
+                .show_ui(ui, |ui| {
+                    for log in 12..=23 {
+                        let n = 1usize << log;
+                        ui.selectable_value(&mut controls.bodies, n, grouped(n as u64));
+                    }
+                });
+        }
         if controls.bodies != current || controls.scenario != before {
             actions.push(Action::Load);
         }
@@ -372,9 +387,9 @@ fn control_panel(
         "Force tolerance",
         "Worst-case error of each interaction between two cells, relative to the local pull. \
          The sum of all of them is far more accurate than that. Smaller is slower.",
-        Slider::new(&mut sim.accuracy.tolerance, 1e-3..=5.0)
+        Slider::new(&mut sim.accuracy.tolerance, setup.tolerance.min(1e-3)..=5.0)
             .logarithmic(true)
-            .custom_formatter(|v, _| format!("{v:.3}")),
+            .custom_formatter(|v, _| if v < 1e-3 { format!("{v:.0e}") } else { format!("{v:.3}") }),
     );
     let (per_length, unit) = setup.units.length();
     slider_row(
@@ -389,6 +404,7 @@ fn control_panel(
         Units::Galactic => format!("Step {:.2} Myr", sim.dt() * crate::scenario::MYR_PER_TIME),
         Units::Comoving(_) => format!("Step \u{394}a = {:.5}", sim.dt()),
         Units::Dimensionless => format!("Step \u{394}t = {:.4}", sim.dt()),
+        Units::File { time, .. } => format!("Step \u{394}t = {}", short(sim.dt() * time)),
     };
     let shortened = match sim.shortening() {
         1 => String::new(),
@@ -789,6 +805,7 @@ fn signed(x: f64) -> String {
 /// A length with few digits, in parsecs where kiloparsecs would need decimals.
 fn length_text(length: f64, unit: &str) -> String {
     let text = match unit {
+        "" if !(1e-3..1e6).contains(&length) => format!("{length:.1e}"),
         "kpc" if length < 1.0 => format!("{:.0} pc", length * 1e3),
         "cMpc" if length < 1.0 => format!("{:.0} ckpc", length * 1e3),
         _ if length < 0.1 => format!("{length:.3} {unit}"),

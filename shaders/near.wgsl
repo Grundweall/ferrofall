@@ -59,7 +59,7 @@ fn near(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lane
     let x = leaf[i / 4u][i % 4u];
 
     var f = l2p(x.xyz - group_sphere[g].xyz, locals[slot]);
-    f.w -= x.w * P.inv_eps;  // the direct sum below includes the particle's own softened potential
+    f.w += own_potential(x.w);
 
     var left = list_len[slot].y;
     var chunk = 2u * slot + 1u;

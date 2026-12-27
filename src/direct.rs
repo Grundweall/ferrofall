@@ -1,5 +1,6 @@
 //! Reference forces: direct summation in f64, the yardstick for every accuracy claim.
 
+use glam::DVec3;
 use rayon::prelude::*;
 
 /// Acceleration and (positive) potential `sum m / sqrt(r^2 + eps^2)` at each target particle.
@@ -74,6 +75,11 @@ pub struct ErrorStats {
     pub rms: f64,
 }
 
+/// Zero where there rightly is no force, as on a body that only bodies without mass surround.
+pub fn relative_error(approx: DVec3, exact: DVec3) -> f64 {
+    if approx == exact { 0.0 } else { (approx - exact).length() / exact.length() }
+}
+
 impl ErrorStats {
     pub fn new(mut rel: Vec<f64>) -> Self {
         rel.sort_by(f64::total_cmp);
@@ -88,9 +94,8 @@ impl ErrorStats {
             approx
                 .zip(exact)
                 .map(|(a, e)| {
-                    let d2: f64 = (0..3).map(|k| (f64::from(a[k]) - e[k]).powi(2)).sum();
-                    let e2: f64 = (0..3).map(|k| e[k] * e[k]).sum();
-                    (d2 / e2).sqrt()
+                    let a = DVec3::from_array([0, 1, 2].map(|k| f64::from(a[k])));
+                    relative_error(a, DVec3::from_array([e[0], e[1], e[2]]))
                 })
                 .collect(),
         )

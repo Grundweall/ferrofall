@@ -40,7 +40,9 @@ cheap and robust:
   edge, max *GM*/*r*², found by climbing the tree once per group.
 - *M* needs no memory access. In a balanced tree all nodes of a level hold the same number of bodies.
   Taking the true masses instead gave about 10 % lower median errors for the same work, but costs an
-  extra fetch per node.
+  extra fetch per node. Bodies from a file can have any masses, so there the true ones are used and
+  nodes without mass are skipped. The heaviest body of a group then does not count towards *F*, because
+  it does not pull itself.
 - *s*/*d* must also stay below 0.9. The rule relies on errors with random signs. That assumption fails
   for a group that sees a whole galaxy on one side through expansions that barely converge.
 
@@ -85,6 +87,10 @@ integrates in the scale factor with exact kick and drift factors.
 - **Cosmology** uses the Eisenstein–Hu transfer function without baryon wiggles, normalised to σ₈, and
   second-order Lagrangian perturbation theory for displacements and velocities. At one million bodies,
   each stands for 2.2 × 10¹⁰ solar masses/h.
+
+- **Files** are converted to units in which G, the total mass and the median distance from the centre
+  are 1. The GPU works on blocks of 1,024 bodies, so invisible bodies without mass fill up the last one.
+  [Your own starting conditions](own-files.md) describes the format.
 
 ## Scenarios
 
@@ -137,6 +143,9 @@ The only irregularity is the comparison with direct summation every four seconds
   with the tolerance down to 2 × 10⁻⁵, the limit of single precision,
 - energy, momentum and angular momentum of a star cluster over 750 steps,
 - planets on Kepler orbits, and that a galaxy starts in equilibrium,
+- forces between bodies of very different mass, such as a star with a disk or a black hole in a cluster,
+- files in all supported formats and units, and three bodies on a figure eight, which must be back at
+  their starting points after one period,
 - an expanding homogeneous universe, which must stay homogeneous, and an overdense sphere in it, whose
   collapse has an exact solution,
 - that runs are reproducible bit by bit however the work is sliced,

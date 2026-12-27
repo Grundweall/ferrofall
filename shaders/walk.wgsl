@@ -15,6 +15,7 @@
 @group(0) @binding(5) var<storage, read_write> tally: Tally;
 @group(0) @binding(6) var<storage, read_write> strays: array<u32>;
 @group(0) @binding(7) var<storage, read> pull: array<f32>;
+@group(0) @binding(8) var<storage, read> cell: array<Cell>;     // looked at only if WEIGHED
 
 struct Slice { first: u32, count: u32, index: u32, pad: u32 };
 var<immediate> slice: Slice;
@@ -66,8 +67,14 @@ fn walk(@builtin(global_invocation_id) id: vec3u) {
         for (var c = 0u; c < 2u; c++) {
             if !awake || (c == 1u && !has_right) { continue; }
             let s = children[c];
+            var rarity = f32(2u << level);
+            if WEIGHED {
+                let m = cell[left + c].m;
+                if m == 0.0 { continue; }
+                rarity = TOTAL_MASS / m;
+            }
             let r = target_.xyz - s.xyz;
-            if far_enough(s.w + target_.w, dot(r, r), level + 1u, limit) {
+            if far_enough(s.w + target_.w, dot(r, r), rarity, limit) {
                 push(&far_out, left + c);
                 far_len += 1u;
             } else if left >= P.leaf_base {
@@ -85,7 +92,7 @@ fn walk(@builtin(global_invocation_id) id: vec3u) {
                 }
             } else {
                 open[c] = !(s.w < 0.7 * target_.w && left < (P.leaf_base >> 1u)
-                    && fits(g, s, level + 1u, limit));
+                    && fits(g, s, rarity, limit));
                 if !open[c] {
                     push(&near_out, (left + c) | LIST_IS_NODE);
                     near_len += 1u;
@@ -144,11 +151,11 @@ fn walk(@builtin(global_invocation_id) id: vec3u) {
 // way down. Accept those particle by particle instead, judging by the group's four sub-nodes so
 // that no particle has to be loaded. (For nodes of two leaves direct summation is just as cheap,
 // and exact.)
-fn fits(g: u32, s: vec4f, level: u32, limit: f32) -> bool {
+fn fits(g: u32, s: vec4f, rarity: f32, limit: f32) -> bool {
     let sub = (P.leaf_base + g * (NT / NS)) >> (SUB_SHIFT + 1u);
     let a = node[sub];
     let b = node[sub + 1u];
     let gap = min(min(distance(a[0].xyz, s.xyz) - a[0].w, distance(a[1].xyz, s.xyz) - a[1].w),
                   min(distance(b[0].xyz, s.xyz) - b[0].w, distance(b[1].xyz, s.xyz) - b[1].w));
-    return gap > 0.0 && far_enough(s.w, gap * gap, level, limit);
+    return gap > 0.0 && far_enough(s.w, gap * gap, rarity, limit);
 }

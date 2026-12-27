@@ -13,6 +13,7 @@ million bodies interactively on a laptop's integrated graphics.
 - 60 frames and 16 simulation steps per second with one million bodies on an Intel Core Ultra 5 225U
 - Up to 16 million bodies
 - Seven scenarios, including galaxy mergers and cosmological structure formation
+- Loads your own starting conditions from CSV and NumPy files
 - Force and energy errors measured and displayed while the simulation runs
 - Export of pictures and videos
 
@@ -37,11 +38,11 @@ measurement conditions are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Rust implementation
 
-The program consists of 7,000 lines of Rust and 1,700 lines of WGSL compute shaders. It uses
+The program consists of 7,500 lines of Rust and 1,700 lines of WGSL compute shaders. It uses
 [wgpu](https://wgpu.rs), so the same code targets Vulkan, Metal and DirectX 12 and needs neither CUDA nor a
 vendor SDK. Sorting, tree construction, force calculation, integration and rendering all run on the GPU.
 
-38 tests compare the forces with direct summation in double precision and check energy conservation, Kepler
+46 tests compare the forces with direct summation in double precision and check energy conservation, Kepler
 orbits and analytic cosmological solutions, among other things.
 
 ## Installation
@@ -135,6 +136,7 @@ repeat the install command. To remove it, run `cargo uninstall ferrofall`.
 ferrofall                      # two galaxies collide, one million bodies
 ferrofall cosmic -n 512k       # the cosmic web with half a million
 ferrofall spiral -n 4M         # one galaxy, four million bodies
+ferrofall my-bodies.csv        # your own starting conditions
 ferrofall --help               # all options
 ```
 
@@ -147,7 +149,7 @@ The default is one million bodies. On slower GPUs, start with `-n 256k`. The max
 | drag, right drag, wheel | turn, move, zoom |
 | `Space`, `.` | pause, single step |
 | `R` | restart |
-| `1` … `7` | choose a scenario |
+| `1` … `7`, `0` | choose a scenario, return to your own file |
 | `C`, `D`, `+` `−` | colours, dark matter, brightness |
 | `A`, `F` | rotate slowly, reset the view |
 | `H`, `F11`, `S` | hide the panels, full screen, save the picture |
@@ -166,6 +168,24 @@ direct summation.
 | <img src="docs/cosmic.jpg" width="320" alt=""> | **`cosmic`** Structure formation from redshift 49, about 50 million years after the Big Bang, to today. |
 | <img src="docs/collapse.jpg" width="320" alt=""> | **`collapse`** A cold, slowly rotating sphere collapses. |
 | <img src="docs/plummer.jpg" width="320" alt=""> | **`plummer`** A star cluster in equilibrium, used as a test case. |
+
+## Your own starting conditions
+
+Ferrofall loads bodies from a text file or a NumPy array with the columns `x y z vx vy vz mass`:
+
+```sh
+ferrofall examples/figure-eight.csv     # three bodies
+python3 examples/planet.py              # needs NumPy; writes planet.npy
+ferrofall planet.npy
+```
+
+![A planet opens a gap in a disk of 200,000 bodies](docs/planet.jpg)
+
+The masses may differ by any factor and may be zero. Any units work if you give the gravitational constant in
+them, for example `--G 6.6743e-11` for metres, kilograms and seconds.
+
+[Your own starting conditions](docs/own-files.md) describes the format, units and settings, and how to convert
+snapshots from Gadget, AREPO and SWIFT.
 
 ## Pictures and videos
 
@@ -196,6 +216,7 @@ Reports from Windows, macOS, AMD and NVIDIA systems are welcome in the
 
 ## Documentation
 
+- [Your own starting conditions](docs/own-files.md): file format, units, examples
 - [How it works](docs/how-it-works.md): method, limits, tests, code overview
 - [Speed and accuracy](docs/benchmarks.md): benchmark results
 

@@ -3,17 +3,28 @@
 use ferrofall::bodies::{Bodies, Epoch};
 use ferrofall::direct::{self, ErrorStats};
 use ferrofall::gpu::{Gpu, Profiler};
+use ferrofall::hilbert::Grid;
 use ferrofall::render::Look;
 use ferrofall::rng::Rng;
 use ferrofall::scenario::cosmology::PLANCK;
 use ferrofall::scenario::{Scenario, Setup, Units};
 use ferrofall::sim::Simulation;
-use ferrofall::solver::{Accuracy, Solver, Tally};
+use ferrofall::solver::{Accuracy, Masses, Solver, Tally};
+use glam::DVec3;
 
 /// Forces on all bodies, and how they were computed.
 fn solve(gpu: &Gpu, pos: &[[f32; 4]], accuracy: Accuracy) -> (Vec<[f32; 4]>, Tally) {
+    solve_weighed(gpu, pos, accuracy, Masses::Similar)
+}
+
+fn solve_weighed(
+    gpu: &Gpu,
+    pos: &[[f32; 4]],
+    accuracy: Accuracy,
+    masses: Masses,
+) -> (Vec<[f32; 4]>, Tally) {
     let bodies = Bodies::new(gpu, pos, pos);
-    let mut solver = Solver::new(gpu, &bodies);
+    let mut solver = Solver::new(gpu, &bodies, masses);
     let (epoch, mut prof) = (Epoch::default(), Profiler::disabled());
     solver.set_accuracy(gpu, accuracy);
     solver.calibrate(gpu, epoch);
@@ -42,7 +53,9 @@ fn errors(gpu: &Gpu, pos: &[[f32; 4]], accuracy: Accuracy) -> ErrorStats {
 
 fn setup(pos: Vec<[f32; 4]>, vel: Vec<[f32; 4]>, eps: f32, dt: f64) -> Setup {
     Setup {
+        count: pos.len(),
         mass: pos.iter().map(|p| f64::from(p[3])).sum(),
+        masses: Masses::Similar,
         pos,
         vel,
         eps,
@@ -52,6 +65,7 @@ fn setup(pos: Vec<[f32; 4]>, vel: Vec<[f32; 4]>, eps: f32, dt: f64) -> Setup {
         cosmology: None,
         density_range: (0.0, 1.0),
         look: Look::default(),
+        glow: None,
         dimmest: 0.0,
         camera: (10.0, 0.0, 0.0),
     }
@@ -68,7 +82,7 @@ fn forces_match_direct_summation() {
         (Scenario::Plummer, 33_824),
         (Scenario::Collapse, 4_128),
     ] {
-        let setup = scenario.build(n, 7);
+        let setup = scenario.build(n, 7).unwrap();
         for (tolerance, median, p99) in [(0.5, 5e-3, 5e-2), (0.008, 8e-4, 1e-2)] {
             let e = errors(&gpu, &setup.pos, Accuracy { tolerance, eps: setup.eps });
             let what = format!("{} with {n} bodies, tolerance {tolerance}: {e:?}", scenario.name());
@@ -82,7 +96,7 @@ fn forces_match_direct_summation() {
 #[test]
 fn accuracy_follows_the_tolerance() {
     let gpu = Gpu::headless().unwrap();
-    let setup = Scenario::Plummer.build(1 << 15, 1);
+    let setup = Scenario::Plummer.build(1 << 15, 1).unwrap();
     let at = |tolerance| errors(&gpu, &setup.pos, Accuracy { tolerance, eps: setup.eps }).median;
     let (coarse, medium, fine) = (at(1.0), at(0.03), at(5e-4));
     println!("{coarse:.1e} {medium:.1e} {fine:.1e}");
@@ -93,7 +107,7 @@ fn accuracy_follows_the_tolerance() {
 #[test]
 fn stray_bodies_get_exact_treatment() {
     let gpu = Gpu::headless().unwrap();
-    let mut pos = Scenario::Plummer.build(1 << 16, 2).pos;
+    let mut pos = Scenario::Plummer.build(1 << 16, 2).unwrap().pos;
     let mut rng = Rng::new(9, 9);
     let n = pos.len();
     // Every so often, a body from the core is moved out, right between its neighbours in memory.
@@ -116,7 +130,7 @@ fn stray_bodies_get_exact_treatment() {
 fn distant_bodies_do_not_spoil_the_order() {
     let gpu = Gpu::headless().unwrap();
     let work = |reach: f64| {
-        let mut setup = Scenario::Plummer.build(1 << 17, 5);
+        let mut setup = Scenario::Plummer.build(1 << 17, 5).unwrap();
         let mut rng = Rng::new(5, 5);
         for p in setup.pos.iter_mut().step_by(100) {
             let far = rng.direction() * (reach * rng.uniform());
@@ -139,7 +153,7 @@ fn distant_bodies_do_not_spoil_the_order() {
 #[test]
 fn live_verification_agrees_with_double_precision() {
     let gpu = Gpu::headless().unwrap();
-    let setup = Scenario::Merger.build(1 << 16, 1);
+    let setup = Scenario::Merger.build(1 << 16, 1).unwrap();
     for tolerance in [0.5, 0.005] {
         let mut sim = Simulation::new(&gpu, &setup);
         sim.accuracy.tolerance = tolerance;
@@ -155,7 +169,7 @@ fn live_verification_agrees_with_double_precision() {
 #[test]
 fn equilibrium_conserves_energy_and_momentum() {
     let gpu = Gpu::headless().unwrap();
-    let setup = Scenario::Plummer.build(1 << 15, 1);
+    let setup = Scenario::Plummer.build(1 << 15, 1).unwrap();
     let mut sim = Simulation::new(&gpu, &setup);
     // Fifteen time units: about two and a half orbits at the half-mass radius.
     sim.run(&gpu, &mut Profiler::disabled(), 750);
@@ -177,7 +191,7 @@ fn equilibrium_conserves_energy_and_momentum() {
 #[test]
 fn collapse_is_resolved_and_reproducible() {
     let gpu = Gpu::headless().unwrap();
-    let setup = Scenario::Collapse.build(1 << 14, 1);
+    let setup = Scenario::Collapse.build(1 << 14, 1).unwrap();
     let start = || {
         let mut sim = Simulation::new(&gpu, &setup);
         sim.accuracy.tolerance = 0.008;
@@ -214,7 +228,7 @@ fn collapse_is_resolved_and_reproducible() {
 #[test]
 fn galaxy_starts_in_equilibrium() {
     let gpu = Gpu::headless().unwrap();
-    let setup = Scenario::Spiral.build(1 << 17, 4);
+    let setup = Scenario::Spiral.build(1 << 17, 4).unwrap();
     let mut sim = Simulation::new(&gpu, &setup);
     let (halo, disk) = (0, 1);
     let snapshot = |sim: &Simulation| {
@@ -389,4 +403,73 @@ fn overdense_sphere_follows_the_spherical_model() {
     println!("a = {end:.3}: shrank to {measured:.4}, expected {s:.4}");
     assert!(s < 0.9, "the test should reach the nonlinear regime");
     assert!(((1.0 - measured) / (1.0 - s) - 1.0).abs() < 0.01);
+}
+
+/// Bodies as people may load them: `(what, positions and masses, softening length)`.
+fn uneven_systems() -> Vec<(&'static str, Vec<[f32; 4]>, f32)> {
+    let n = 1 << 16;
+    let disk = |mass: f64| {
+        let mut rng = Rng::new(11, 0);
+        let mut pos: Vec<[f32; 4]> = (1..n)
+            .map(|_| {
+                let (r, phi) = (0.5 + rng.uniform(), std::f64::consts::TAU * rng.uniform());
+                let z = 0.01 * rng.normal();
+                [r * phi.cos(), r * phi.sin(), z, mass / n as f64].map(|v| v as f32)
+            })
+            .collect();
+        pos.insert(n / 3, [0.0, 0.0, 0.0, 1.0]);
+        pos
+    };
+    let mut hole = Scenario::Plummer.build(n, 3).unwrap().pos;
+    hole[n / 2] = [0.0, 0.0, 0.0, 0.1];
+    // A light cluster of many bodies inside a heavy one of few.
+    let mut clump = Scenario::Plummer.build(n, 4).unwrap().pos;
+    for (i, p) in clump.iter_mut().enumerate() {
+        if i % 8 != 0 {
+            *p = [0.02 * p[0] + 1.0, 0.02 * p[1], 0.02 * p[2], 1e-4 * p[3]];
+        }
+    }
+    vec![
+        ("star with a disk", disk(1e-3), 0.003),
+        ("star with massless bodies", disk(0.0), 0.003),
+        ("star cluster with a black hole", hole, 0.02),
+        ("light clump in a heavy cluster", clump, 0.002),
+    ]
+}
+
+/// Masses may differ by any factor. Above all, the heaviest body must feel the light ones well.
+#[test]
+fn forces_are_right_for_any_masses() {
+    let gpu = Gpu::headless().unwrap();
+    for (what, mut pos, eps) in uneven_systems() {
+        let at = |p: &[f32; 4]| DVec3::new(p[0].into(), p[1].into(), p[2].into());
+        let grid = Grid::new(pos.iter().map(at), DVec3::splat(0.5));
+        pos.sort_by_cached_key(|p| grid.key(at(p)));
+        let heaviest = (0..pos.len()).max_by(|&a, &b| pos[a][3].total_cmp(&pos[b][3])).unwrap();
+        let mut rng = Rng::new(3, 0);
+        let mut targets = vec![heaviest];
+        targets.extend((0..1000).map(|_| (rng.uniform() * pos.len() as f64) as usize));
+        let exact = direct::forces(&pos, &targets, eps.into());
+
+        let total = pos.iter().map(|p| f64::from(p[3])).sum();
+        let accuracy = Accuracy { tolerance: 0.5, eps };
+        let (acc, tally) = solve_weighed(&gpu, &pos, accuracy, Masses::Any(total));
+        assert!(!tally.overflowed(), "{what}: {tally:?}");
+        let e = ErrorStats::of(targets.iter().map(|&i| acc[i]), &exact);
+        println!("{what}: {e:?}, {} strays", tally.strays);
+        assert!(e.median < 5e-3 && e.p99 < 3e-2, "{what}: {e:?}");
+        assert!(tally.strays < 100, "{what}: {tally:?}");
+        // What pulls the heaviest body mostly cancels, so compare with the sum of the amounts.
+        let star = at(&pos[heaviest]);
+        let amount = |p: &[f32; 4]| f64::from(p[3]) / star.distance_squared(at(p));
+        let around = pos.iter().filter(|p| star != at(p)).map(amount).sum::<f64>();
+        let off = (0..3).map(|k| (f64::from(acc[heaviest][k]) - exact[0][k]).powi(2)).sum::<f64>();
+        println!("  the heaviest is off by {:.1e} of {around:.1e}", off.sqrt());
+        assert!(off.sqrt() <= 1e-2 * around, "{what}: the heaviest is off by {}", off.sqrt());
+        let deep = targets.iter().zip(&exact).filter(|(_, x)| x[3] != 0.0);
+        let potential = deep.map(|(&i, x)| (f64::from(acc[i][3]) / x[3] - 1.0).abs()).collect();
+        let potential = ErrorStats::new(potential);
+        println!("  potential: {potential:?}");
+        assert!(potential.p99 < 5e-3, "{what}: {potential:?}");
+    }
 }

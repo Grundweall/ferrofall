@@ -38,15 +38,19 @@ fn p2m(@builtin(global_invocation_id) id: vec3u) {
         m += p.w;
         c += p.w * (p.xyz - base);
     }
+    if WEIGHED && m == 0.0 {
+        for (var i = first; i < last; i++) { c += pos[i].xyz - base; }
+        m = f32(last - first);
+    }
     c = base + c / m;
 
     var o = Moments();
-    o.m = m;
     var r2 = 0.0;
     for (var i = first; i < last; i++) {
         let p = pos[i];
         let d = p.xyz - c;
         r2 = max(r2, dot(d, d));
+        o.m += p.w;
         add_point(&o, p.w, d);
     }
     let r = sqrt(r2);
@@ -89,8 +93,9 @@ fn m2m_level(@builtin(global_invocation_id) id: vec3u) {
     let mb = unpack_cell(cell[b]);
     let m = ma.m + mb.m;
     let ab = cb.xyz - ca.xyz;
-    let da = -ab * (mb.m / m);
-    let db = ab * (ma.m / m);
+    let massless = WEIGHED && m == 0.0;
+    let da = -ab * select(mb.m / m, 0.5, massless);
+    let db = ab * select(ma.m / m, 0.5, massless);
     var o = Moments();
     o.m = m;
     m2m(&o, ma, da);
@@ -155,10 +160,18 @@ fn radii(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(64)
 fn pulls(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= level.count { return; }
+    // A body heavier than all the rest does not pull itself, so its share must not loosen the
+    // limits for its own group.
+    var heaviest = 0.0;
+    if WEIGHED {
+        for (var i = 0u; i < NT; i++) { heaviest = max(heaviest, pos[id.x * NT + i].w); }
+    }
     var strongest = 0.0;
     for (var h = level.first + id.x; h > 0u; h >>= 1u) {
         let r = node[h].w;
-        strongest = max(strongest, 1.0 / (f32(1u << firstLeadingBit(h)) * (r * r + P.eps2)));
+        var share = 1.0 / f32(1u << firstLeadingBit(h));
+        if WEIGHED { share = max(cell[h].m - heaviest, 0.0) / TOTAL_MASS; }
+        strongest = max(strongest, share / (r * r + P.eps2));
     }
     pull[id.x] = strongest;
 }

@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use crate::bodies::Bindings;
 use crate::camera::Camera;
 use crate::gpu::{Bind, Gpu, Kernel, Profiler};
-use crate::scenario::{Coloring, Setup, TAG_SPACING_SHIFT};
+use crate::scenario::{Coloring, Glow, Setup, TAG_SPACING_SHIFT};
 use crate::sim::Simulation;
 
 /// Resolution levels for splats, each half the size of the one before.
@@ -88,7 +88,7 @@ struct ViewUniform {
     coloring: u32,
     count: u32,
     emphasis: f32,
-    pad: u32,
+    light: f32,
     levels: [[f32; 4]; LEVELS],
 }
 
@@ -125,6 +125,7 @@ struct Scene {
     draw: wgpu::Buffer,
     splats: wgpu::BindGroup,
     gain: f32,
+    glow: Option<Glow>,
     density: [f32; 2],
     dimmest: f32,
 }
@@ -166,6 +167,7 @@ impl Scene {
             draw,
             // Keeps brightness of order one, comfortably inside the half-float range.
             gain: setup.camera.0 * setup.camera.0 / setup.mass as f32,
+            glow: setup.glow,
             density: [setup.density_range.0, setup.density_range.1],
             dimmest: setup.dimmest,
         }
@@ -491,7 +493,8 @@ impl Renderer {
         self.frame = self.frame.wrapping_add(1);
 
         let [w, h] = size.map(|s| s as f32);
-        let rms_speed = sim.monitor.history.last().map_or(1.0, |d| d.rms_speed as f32);
+        let measured = sim.monitor.history.last().map_or(1.0, |d| d.rms_speed as f32);
+        let speed = self.scene.glow.map_or(measured, |g| g.speed);
         let view = ViewUniform {
             clip: camera.matrix(w / h).to_cols_array_2d(),
             size: [w, h],
@@ -501,12 +504,12 @@ impl Renderer {
             smoothing: look.smoothing,
             gain: self.scene.gain,
             dark: look.dark,
-            speed: 0.4 / rms_speed.max(1e-12),
+            speed: 0.4 / speed.max(1e-12),
             density: self.scene.density,
             coloring: look.coloring as u32,
             count: sim.n(),
             emphasis: look.emphasis,
-            pad: 0,
+            light: self.scene.glow.map_or(0.0, |g| g.light),
             levels: t.origins,
         };
         gpu.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));

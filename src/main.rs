@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Context, Result, bail, ensure};
+use ferrofall::scenario::file::Source;
 use ferrofall::scenario::{Coloring, Scenario};
 use ferrofall::sort::MAX_BODIES;
 use ferrofall::{app, bench, film};
@@ -23,12 +24,18 @@ Scenarios:
   cosmic    the cosmic web, from z = 49 to today
   collapse  a cold sphere collapses
   plummer   a star cluster in equilibrium, as a test
+  FILE      your own bodies: a table of x y z vx vy vz mass, one body per line, as text
+            (.csv, .txt) or as a NumPy array (.npy)
 
 Options:
   -n, --bodies N       number of bodies, such as 65536, 256k or 4M [1M]
       --tolerance X    worst-case error of an interaction [0.5; cosmic 0.02]
       --dt X           time step relative to the scenario's own [1]
       --seed N         another realisation of the same scenario [1]
+
+For a FILE:
+      --G X            the gravitational constant in its units [1]
+      --softening X    distance in its units below which gravity weakens [automatic]
 
 Window:
       --max-rate X     steps per second at most [60]
@@ -99,14 +106,30 @@ impl Args {
     }
 
     /// Takes the scenario, which must be all that is left.
-    fn scenario(self) -> Result<Scenario> {
+    fn scenario(mut self, bodies: Option<usize>) -> Result<Scenario> {
+        let mut positive = |name: &str| -> Result<Option<f64>> {
+            let value = self.parse::<f64>(&[name])?;
+            ensure!(value.is_none_or(|x| x > 0.0 && x.is_finite()), "{name} must be positive");
+            Ok(value)
+        };
+        let (g, softening) = (positive("--G")?, positive("--softening")?);
         let unknown = self.0.iter().find(|a| a.starts_with('-')).or(self.0.get(1));
         if let Some(unknown) = unknown {
             bail!("unexpected argument {unknown:?}; see --help");
         }
-        let Some(name) = self.0.first() else { return Ok(Scenario::Merger) };
-        let known = Scenario::ALL.into_iter().find(|s| s.slug() == name.as_str());
-        known.with_context(|| format!("no scenario called {name:?}; see --help"))
+        let name = self.0.first().map_or(Scenario::Merger.slug(), |name| name.as_str());
+        let known = Scenario::ALL.into_iter().find(|s| s.slug() == name);
+        if let Some(scenario) = known {
+            ensure!(g.is_none() && softening.is_none(), "--G and --softening are for files only");
+            return Ok(scenario);
+        }
+        let path = Path::new(name);
+        let is_file = path.extension().is_some() || path.exists();
+        ensure!(is_file, "no scenario or file called {name:?}; see --help");
+        ensure!(bodies.is_none(), "-n does not apply to a file, which has all its bodies");
+        let source = Source::new(path, g.unwrap_or(1.0), softening);
+        // There is only one, and it stays in use to the end.
+        Ok(Scenario::File(Box::leak(Box::new(source))))
     }
 }
 
@@ -127,8 +150,9 @@ fn main() -> Result<()> {
         if args.0.is_empty() && bodies.is_none() && tolerance.is_none() {
             return bench::report();
         }
-        return bench::run(args.scenario()?, bodies, tolerance);
+        return bench::run(args.scenario(bodies)?, bodies, tolerance);
     }
+    let wanted = bodies;
     let bodies = bodies.unwrap_or(1 << 20);
     let dt_scale = args.within("--dt", 0.01, 10.0)?;
     let seed = args.parse(&["--seed"])?.unwrap_or(1);
@@ -163,7 +187,7 @@ fn main() -> Result<()> {
             coloring,
             zoom: args.within("--zoom", 0.05, 200.0)?.unwrap_or(1.0) as f32,
             rotate: args.within("--rotate", -360.0, 360.0)?.unwrap_or(0.0) as f32,
-            scenario: args.scenario()?,
+            scenario: args.scenario(wanted)?,
         };
         return film::render(&film);
     }
@@ -177,7 +201,7 @@ fn main() -> Result<()> {
         max_rate: args.within("--max-rate", 0.1, 1e4)?.unwrap_or(60.0),
         fullscreen: args.flag(&["--fullscreen"]),
         capture: args.text(&["--capture"])?.map(|path| (PathBuf::from(path), after)),
-        scenario: args.scenario()?,
+        scenario: args.scenario(wanted)?,
     };
     app::run(options)
 }

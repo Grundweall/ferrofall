@@ -1,0 +1,6 @@
+# Three equal bodies that chase each other along a figure eight (Chenciner and Montgomery, 2000).
+# G = 1; one round takes 6.3259 units of time.
+x,y,z,vx,vy,vz,mass,group
+0.97000436,-0.24308753,0,0.466203685,0.43236573,0,1,0
+-0.97000436,0.24308753,0,0.466203685,0.43236573,0,1,1
+0,0,0,-0.93240737,-0.86473146,0,1,2

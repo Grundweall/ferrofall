@@ -2,16 +2,19 @@
 
 pub mod cosmology;
 pub mod equilibrium;
+pub mod file;
 pub mod galaxy;
 
+use anyhow::Result;
 use glam::{DQuat, DVec3};
 use rayon::prelude::*;
 
 use crate::hilbert::Grid;
 use crate::render::Look;
 use crate::rng::Rng;
-use crate::solver::{DEFAULT_TOLERANCE, GROUP};
+use crate::solver::{DEFAULT_TOLERANCE, GROUP, Masses};
 use cosmology::{Cosmology, PLANCK};
+use file::Source;
 use galaxy::{Galaxy, kepler_approach};
 
 /// What a body represents; selects its colour and visibility.
@@ -61,6 +64,8 @@ pub enum Units {
     Comoving(f64),
     /// N-body units, G = 1.
     Dimensionless,
+    /// Whatever a file uses, given the size of a length and a time unit in it.
+    File { length: f64, time: f64 },
 }
 
 /// Comoving radius of the cosmological sphere, in Mpc/h.
@@ -75,6 +80,7 @@ impl Units {
             Self::Galactic => (KPC_PER_LENGTH, "kpc"),
             Self::Comoving(mpc) => (mpc, "cMpc"),
             Self::Dimensionless => (1.0, ""),
+            Self::File { length, .. } => (length, ""),
         }
     }
 
@@ -97,8 +103,22 @@ impl Units {
                 let z = format!("{z:.2}").replace('-', "\u{2212}");
                 (format!("z = {z}"), format!("{gyr:.2} Gyr after the Big Bang"))
             }
+            (Self::File { time, .. }, _) => {
+                (format!("t = {}", short(t * time)), "in the units of the file".into())
+            }
             _ => (format!("t = {t:.2}"), "N-body units, G = 1".into()),
         }
+    }
+}
+
+/// A number of any size, in few characters.
+pub fn short(x: f64) -> String {
+    match x.abs() {
+        0.0 => "0".into(),
+        a if !(1e-3..1e6).contains(&a) => format!("{x:.2e}"),
+        a if a < 0.1 => format!("{x:.4}"),
+        a if a < 1e3 => format!("{x:.2}"),
+        _ => format!("{x:.0}"),
     }
 }
 
@@ -142,8 +162,11 @@ pub struct Setup {
     pub pos: Vec<[f32; 4]>,
     /// `(vx, vy, vz, tag)`.
     pub vel: Vec<[f32; 4]>,
+    /// Bodies that count. Any others are there only to fill the GPU's blocks.
+    pub count: usize,
     /// Total.
     pub mass: f64,
+    pub masses: Masses,
     pub eps: f32,
     pub dt: f64,
     pub tolerance: f32,
@@ -154,10 +177,21 @@ pub struct Setup {
     pub density_range: (f32, f32),
     /// How to show it at first.
     pub look: Look,
+    /// Set if light does not come with mass.
+    pub glow: Option<Glow>,
     /// Lowest brightness the exposure adapts to, so that a featureless start stays dim.
     pub dimmest: f32,
     /// Initial camera distance and `(yaw, pitch)` in radians.
     pub camera: (f32, f32, f32),
+}
+
+/// Makes all bodies shine alike, whatever their masses.
+#[derive(Clone, Copy, Debug)]
+pub struct Glow {
+    /// The mass whose light each body gives.
+    pub light: f32,
+    /// Typical speed of a body, for the colours. That of the mass can be very different.
+    pub speed: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,9 +203,12 @@ pub enum Scenario {
     Cosmic,
     Collapse,
     Plummer,
+    /// Bodies from a file.
+    File(&'static Source),
 }
 
 impl Scenario {
+    /// Those that need no file.
     pub const ALL: [Self; 7] = [
         Self::Merger,
         Self::Spiral,
@@ -191,6 +228,7 @@ impl Scenario {
             Self::Cosmic => "Cosmic web",
             Self::Collapse => "Cold collapse",
             Self::Plummer => "Plummer sphere",
+            Self::File(source) => &source.name,
         }
     }
 
@@ -204,6 +242,7 @@ impl Scenario {
             Self::Cosmic => "cosmic",
             Self::Collapse => "collapse",
             Self::Plummer => "plummer",
+            Self::File(source) => &source.slug,
         }
     }
 
@@ -235,11 +274,19 @@ impl Scenario {
             Self::Plummer => {
                 "An exact equilibrium. Nothing should happen: any drift is integration error."
             }
+            Self::File(_) => "Your own starting conditions. Restart reads the file again.",
         }
     }
 
-    /// Generates `n` bodies (a multiple of the solver's group size).
-    pub fn build(self, n: usize, seed: u64) -> Setup {
+    /// Reads the file, or generates `n` bodies (a multiple of the solver's group size).
+    pub fn build(self, n: usize, seed: u64) -> Result<Setup> {
+        match self {
+            Self::File(source) => source.load(),
+            _ => Ok(self.generate(n, seed)),
+        }
+    }
+
+    fn generate(self, n: usize, seed: u64) -> Setup {
         // Softening shrinks with the mean particle separation.
         let per_million = (n as f64 / 1e6).cbrt();
         match self {
@@ -380,6 +427,7 @@ impl Scenario {
                 setup.look = Look { contrast: 1.5, bloom: 0.2, smoothing: 0.0, ..Look::default() };
                 setup
             }
+            Self::File(_) => unreachable!("files are loaded, not generated"),
         }
     }
 }
@@ -441,7 +489,7 @@ fn finish(
     let spacing: Vec<f64> = bodies.par_chunks(GROUP as usize).map(mean_spacing).collect();
     let mut sorted: Vec<f64> = spacing.clone();
     sorted.sort_by(f64::total_cmp);
-    let quantile = |q: f64| sorted[(q * (sorted.len() - 1) as f64) as usize];
+    let quantile = |q: f64| sorted[(q * (sorted.len() - 1) as f64) as usize].max(1e-4);
     let thin = 1.4 * quantile(0.9);
     let dense = quantile(0.005).min(quantile(0.5) / 12.0);
     Setup {
@@ -457,7 +505,9 @@ fn finish(
                 [b.vel.x as f32, b.vel.y as f32, b.vel.z as f32, tag]
             })
             .collect(),
+        count: bodies.len(),
         mass: bodies.iter().map(|b| b.mass).sum(),
+        masses: Masses::Similar,
         eps: eps as f32,
         dt,
         tolerance: DEFAULT_TOLERANCE,
@@ -465,6 +515,7 @@ fn finish(
         cosmology: None,
         density_range: (thin.log2() as f32, dense.log2() as f32),
         look: Look::default(),
+        glow: None,
         dimmest: 0.0,
         camera,
     }

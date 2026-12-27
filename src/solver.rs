@@ -30,6 +30,16 @@ const MAX_SLICE_GROUPS: u32 = 8192;
 const CELL_BYTES: u64 = 64;
 const LOCAL_BYTES: u64 = 45 * 4;
 
+/// How the masses of the bodies compare.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Masses {
+    /// The heaviest have a few times the average. The tree then need not look masses up.
+    #[default]
+    Similar,
+    /// Anything goes, including none at all. Holds the sum.
+    Any(f64),
+}
+
 /// Accuracy controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Accuracy {
@@ -107,20 +117,26 @@ pub struct Solver {
 }
 
 /// Prepends the generated constants and shared declarations to a shader.
-pub fn with_common(source: &str) -> String {
+fn with_common(source: &str, masses: Masses) -> String {
+    let (weighed, total) = match masses {
+        Masses::Similar => (false, 1.0),
+        Masses::Any(total) => (true, total as f32),
+    };
     format!(
         "const NS = {LEAF}u;\nconst NT = {GROUP}u;\nconst SUB_SHIFT = {}u;\n\
-         const POOL_CHUNKS = {POOL_CHUNKS}u;\n{}\n{source}",
+         const POOL_CHUNKS = {POOL_CHUNKS}u;\nconst WEIGHED = {weighed};\n\
+         const TOTAL_MASS = f32({total:e});\n{}\n{source}",
         (GROUP / LEAF / 4).trailing_zeros(),
         include_str!("../shaders/common.wgsl"),
     )
 }
 
 impl Solver {
-    pub fn new(gpu: &Gpu, bodies: &Bodies) -> Self {
+    pub fn new(gpu: &Gpu, bodies: &Bodies, masses: Masses) -> Self {
         let n = bodies.n;
         assert!(n >= GROUP && n.is_multiple_of(GROUP), "body count must be a multiple of {GROUP}");
         use Bind::{Read, Uniform, Write};
+        let with_common = |source: &str| with_common(source, masses);
         let tree = gpu.shader("tree", &with_common(include_str!("../shaders/tree.wgsl")));
         let walk = gpu.shader("walk", &with_common(include_str!("../shaders/walk.wgsl")));
         let far = gpu.shader("far", &with_common(include_str!("../shaders/far.wgsl")));
@@ -141,7 +157,7 @@ impl Solver {
                 "walk",
                 &walk,
                 "walk",
-                &[Uniform, Read, Read, Write, Write, Write, Write, Read],
+                &[Uniform, Read, Read, Write, Write, Write, Write, Read, Read],
             ),
             far: Kernel::new(gpu, "far", &far, "far", &[Uniform, Read, Read, Read, Read, Write]),
             near: Kernel::new(
@@ -178,9 +194,10 @@ impl Solver {
         let tree_bind = bodies.bind(gpu, &kernels.p2m, |e| {
             [&params, bodies.pos(e), &node, &cell, &spheres, &reach2, &pull]
         });
-        let walk_bind = kernels
-            .walk
-            .bind(gpu, &[&params, &node, &spheres, &list_len, &pool, &tally, &strays, &pull]);
+        let walk_bind = kernels.walk.bind(
+            gpu,
+            &[&params, &node, &spheres, &list_len, &pool, &tally, &strays, &pull, &cell],
+        );
         let far_bind =
             kernels.far.bind(gpu, &[&params, &cell, &spheres, &list_len, &pool, &locals]);
         let near_bind = bodies.bind(gpu, &kernels.near, |e| {

@@ -13,7 +13,7 @@ use crate::monitor::{Diagnostics, MEASURE_EVERY, MOST_NOTICE, Monitor};
 use crate::rng::Rng;
 use crate::scenario::cosmology::Cosmology;
 use crate::scenario::{SPACING_PER_RADIUS, Setup, TAG_SPACING_SHIFT};
-use crate::solver::{Accuracy, GROUP, Solver};
+use crate::solver::{Accuracy, GROUP, Masses, Solver};
 use crate::sort::Sorter;
 
 /// Upper bound on whole steps per `advance`, to keep submissions and input latency short.
@@ -125,7 +125,8 @@ pub struct Simulation {
     /// Number of steps whose length has been settled.
     settled: u64,
     /// Rounding error of the potential energy, times the softening length. It stems from the
-    /// potential of each body at its own place, which is added and then taken off again.
+    /// potential of each body at its own place, which is added and then taken off again if all
+    /// masses are similar, and otherwise left out from the start.
     grain: f64,
     /// True when the interaction counts are news to the solver.
     refit: bool,
@@ -139,7 +140,7 @@ pub struct Simulation {
 impl Simulation {
     pub fn new(gpu: &Gpu, setup: &Setup) -> Self {
         let bodies = Bodies::new(gpu, &setup.pos, &setup.vel);
-        let solver = Solver::new(gpu, &bodies);
+        let solver = Solver::new(gpu, &bodies, setup.masses);
         let sorter = Sorter::new(gpu, &bodies);
         let monitor = Monitor::new(gpu, &bodies, setup.mass);
 
@@ -181,8 +182,10 @@ impl Simulation {
             dt_scale: 1.0,
             halvings: 0,
             settled: 0,
-            grain: setup.pos.iter().map(|p| f64::from(p[3]).powi(2)).sum::<f64>()
-                * f64::from(f32::EPSILON),
+            grain: match setup.masses {
+                Masses::Similar => setup.pos.iter().map(|p| f64::from(p[3]).powi(2)).sum::<f64>(),
+                Masses::Any(_) => 0.0,
+            } * f64::from(f32::EPSILON),
             refit: false,
         }
     }
@@ -236,6 +239,10 @@ impl Simulation {
     /// between the integration is as symplectic as ever.
     fn adapt(&mut self) -> bool {
         let Clock::Newton { dt } = self.clock else { return true };
+        let scale = self.monitor.energy_scale();
+        if scale == 0.0 && !self.monitor.history.is_empty() {
+            return true;
+        }
         let notice = notice(self.n());
         let due = self.steps >= notice && self.steps.is_multiple_of(MEASURE_EVERY);
         if !due || self.settled > self.steps {
@@ -257,7 +264,7 @@ impl Simulation {
             offset += (bend.abs() - noise).max(0.0) / 12.0;
             offset *= (growth * ahead).exp().min(16.0);
         }
-        let error = dt * dt * offset / (TOLERANCE * self.monitor.history[0].energy.abs());
+        let error = dt * dt * offset / (TOLERANCE * scale);
         // Every halving makes the error four times smaller.
         let needed =
             |error: f64| (0.5 * error.log2()).ceil().clamp(0.0, MAX_HALVINGS.into()) as u32;

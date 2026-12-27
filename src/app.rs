@@ -190,10 +190,13 @@ impl Screen {
     }
 }
 
+/// The number of a request, and what came of it.
+type Loaded = (u64, Scenario, Result<Setup>);
+
 /// Initial conditions made on another thread.
 struct Loader {
-    sender: Sender<(u64, Scenario, Setup)>,
-    receiver: Receiver<(u64, Scenario, Setup)>,
+    sender: Sender<Loaded>,
+    receiver: Receiver<Loaded>,
     /// Number of the latest request; earlier ones are stale.
     ticket: u64,
     busy: Option<String>,
@@ -213,12 +216,17 @@ impl Loader {
             // Nobody listens any more if the window was closed meanwhile.
             let _ = sender.send((ticket, scenario, scenario.build(n, seed)));
         });
-        let what = if scenario == Scenario::Cosmic { "a universe" } else { scenario.name() };
-        self.busy =
-            Some(format!("Preparing {what} with {} bodies \u{2026}", ui::grouped(n as u64)));
+        self.busy = Some(match scenario {
+            Scenario::File(source) => format!("Reading {} \u{2026}", source.name),
+            _ => {
+                let what =
+                    if scenario == Scenario::Cosmic { "a universe" } else { scenario.name() };
+                format!("Preparing {what} with {} bodies \u{2026}", ui::grouped(n as u64))
+            }
+        });
     }
 
-    fn receive(&mut self) -> Option<(Scenario, Setup)> {
+    fn receive(&mut self) -> Option<(Scenario, Result<Setup>)> {
         let latest = self.receiver.try_iter().filter(|(t, ..)| *t == self.ticket).last();
         let (_, scenario, setup) = latest?;
         self.busy = None;
@@ -298,6 +306,10 @@ impl Session {
             pacer: Pacer::new(screen.refresh()),
             controls: Controls {
                 scenario: options.scenario,
+                file: match options.scenario {
+                    Scenario::File(source) => Some(source),
+                    _ => None,
+                },
                 bodies: options.bodies,
                 seed: options.seed,
                 paused: false,
@@ -366,6 +378,10 @@ impl Session {
             // The same scene at another resolution should look the same.
             if old.scenario == scenario {
                 (camera, look) = (old.camera, old.look);
+                if let Scenario::File(_) = scenario {
+                    self.tolerance = Some(old.sim.accuracy.tolerance);
+                    self.dt_scale = Some(old.sim.dt_scale);
+                }
             }
             renderer = Some(old.renderer);
         }
@@ -403,6 +419,9 @@ impl Session {
     fn act(&mut self, action: Action) {
         match action {
             Action::Load => self.loader.request(&self.controls),
+            Action::Restart if matches!(self.controls.scenario, Scenario::File(_)) => {
+                self.loader.request(&self.controls);
+            }
             Action::Restart => {
                 if let Some(run) = &mut self.run {
                     let gpu = &self.screen.gpu;
@@ -453,7 +472,11 @@ impl Session {
             }
         }
         if let Some((scenario, setup)) = self.loader.receive() {
-            self.begin(scenario, setup);
+            match setup {
+                Ok(setup) => self.begin(scenario, setup),
+                Err(e) if self.run.is_none() => return Err(e),
+                Err(e) => self.say(format!("{e:#}")),
+            }
         }
 
         let shown = self.draw(smooth)?;

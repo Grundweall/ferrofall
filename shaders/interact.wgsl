@@ -3,9 +3,18 @@
 
 fn p2p(x: vec3f, s: vec4f) -> vec4f {
     let d = s.xyz - x;
-    let inv = inverseSqrt(dot(d, d) + P.eps2);
-    let phi = s.w * inv;
+    let d2 = dot(d, d);
+    let inv = inverseSqrt(d2 + P.eps2);
+    var phi = s.w * inv;
+    if WEIGHED && d2 == 0.0 { phi = 0.0; }
     return vec4f(d * (phi * inv * inv), phi);
+}
+
+// What corrects the potential for the particle itself, which direct sums include: nothing if
+// `p2p` leaves it out. Subtracting it is cheaper, but it would drown the potential of a body much
+// heavier than its surroundings in rounding errors.
+fn own_potential(m: f32) -> f32 {
+    return select(-m * P.inv_eps, 0.0, WEIGHED);
 }
 
 // Multipole evaluated directly at a particle; same contractions as the leading M2L terms.

@@ -36,7 +36,7 @@ pub struct Film {
 
 pub fn render(film: &Film) -> Result<()> {
     let gpu = Gpu::headless()?;
-    let setup = film.scenario.build(film.bodies, film.seed);
+    let setup = film.scenario.build(film.bodies, film.seed)?;
     let mut sim = Simulation::new(&gpu, &setup);
     if let Some(tolerance) = film.tolerance {
         sim.accuracy.tolerance = tolerance;

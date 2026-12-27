@@ -25,7 +25,7 @@ fn stray(@builtin(workgroup_id) wid: vec3u, @builtin(num_workgroups) teams: vec3
 }
 
 fn field(x: vec4f, limit: f32) -> vec4f {
-    var f = vec4f(0.0, 0.0, 0.0, -x.w * P.inv_eps);
+    var f = vec4f(0.0, 0.0, 0.0, own_potential(x.w));
     var h = 1u;             // the node whose children are examined next
     var pending = 0u;       // bit L: the right child of h's ancestor at level L is still to be opened
     loop {
@@ -37,11 +37,17 @@ fn field(x: vec4f, limit: f32) -> vec4f {
         for (var c = 0u; c < 2u; c++) {
             if c == 1u && !has_right { continue; }
             let s = children[c];
+            var rarity = f32(2u << level);
+            if WEIGHED {
+                let m = cell[left + c].m;
+                if m == 0.0 { continue; }
+                rarity = TOTAL_MASS / m;
+            }
             let r = x.xyz - s.xyz;
             if left >= P.leaf_base {
                 let l = leaf[left + c - P.leaf_base];
                 f += p2p(x.xyz, l[0]) + p2p(x.xyz, l[1]) + p2p(x.xyz, l[2]) + p2p(x.xyz, l[3]);
-            } else if far_enough(s.w, dot(r, r), level + 1u, limit) {
+            } else if far_enough(s.w, dot(r, r), rarity, limit) {
                 f += m2p(r, unpack_cell(cell[left + c]));
             } else {
                 open[c] = true;

@@ -24,7 +24,7 @@ struct View {
     coloring: u32,
     count: u32,
     emphasis: f32,      // exponent of an extra weight on dense regions
-    pad: u32,
+    light: f32,         // if not zero, all bodies shine as if they had this mass
     levels: array<vec4f, LEVELS>,  // xy: origin of each level in the atlas
 };
 @group(0) @binding(0) var<uniform> view: View;
@@ -147,30 +147,47 @@ fn make(i: u32) -> Splat {
     let v = vel[i];
     let tag = u32(v.w);
     let color = emission(tag, length(v.xyz));
-    if dot(color, color) == 0.0 { return hidden; }
+    if dot(color, color) == 0.0 || marked(tag, FILLER) { return hidden; }
     let p = pos[i];
+    let mass = select(p.w, view.light, view.light > 0.0);
+    let landmark = marked(tag, LANDMARK);
     let c = view.clip * vec4f(p.xyz + view.drift * v.xyz, 1.0);
     if c.w < 1e-3 { return hidden; }
 
     let spacing = exp2(f32(tag >> TAG_SPACING_SHIFT) / 64.0 - 16.0);
     let scale = view.focal / c.w;  // pixels per unit length at the body's depth
-    let ideal = max(view.smoothing * spacing * scale, MIN_RADIUS);
+    let own = select(view.smoothing * spacing * scale, LANDMARK_SIZE * view.size.y, landmark);
+    let ideal = max(own, MIN_RADIUS);
     let level = clamp(ceil(log2(ideal / (2.0 * MIN_RADIUS))), 0.0, f32(LEVELS - 1u));
     let radius = min(ideal, 2.0 * MIN_RADIUS * exp2(level));
 
     let centre = (c.xy / c.w * vec2f(0.5, -0.5) + 0.5) * view.size;
     if any(abs(centre - 0.5 * view.size) > 0.5 * view.size + radius) { return hidden; }
     let at = view.levels[u32(level)].xy + centre * exp2(-level);
+    if landmark {
+        let r = radius * exp2(-level);
+        return Splat(at, r, level, color * (LANDMARK_LIGHT * 3.14159265 / 3.0 * r * r));
+    }
 
     // Coarser levels have fewer, larger pixels, but the same surface brightness. The largest
     // kernels do not get all the room they need and show only their share of the light.
     let shrink = scale * exp2(-level) * radius / ideal;
-    return Splat(at, radius * exp2(-level), level, color * (p.w * view.gain * shrink * shrink));
+    return Splat(at, radius * exp2(-level), level, color * (mass * view.gain * shrink * shrink));
 }
+
+// Shades with a meaning of their own, in scenarios where light does not come with mass.
+const FILLER = 0xffu;    // only there to fill up the last block
+const LANDMARK = 0xfeu;  // an object of its own, drawn as a bright dot
+const LANDMARK_SIZE = 0.008;   // radius of its kernel over the height of the image
+const LANDMARK_LIGHT = 100.0;  // brightness at its centre; that of whole scenes is of order one
 
 const HALO = 0u;
 const DISK = 1u;
 const BULGE = 2u;
+
+fn marked(tag: u32, shade: u32) -> bool {
+    return view.light > 0.0 && ((tag >> 5u) & 0xffu) == shade;
+}
 
 // Linear RGB emitted per unit mass.
 fn emission(tag: u32, speed: f32) -> vec3f {
@@ -179,6 +196,9 @@ fn emission(tag: u32, speed: f32) -> vec3f {
     let shade = f32((tag >> 5u) & 0xffu) / 255.0;
     let light = select(1.0, view.dark, kind == HALO);
     if light == 0.0 { return vec3f(0.0); }
+    // Single objects are white unless they have a speed or a group to show.
+    let plain = view.coloring == 0u || view.coloring == 3u || (view.coloring == 1u && kind == 3u);
+    if plain && marked(tag, LANDMARK) { return vec3f(0.9); }
     switch view.coloring {
         case 0u: { return light * stars(kind, shade); }
         case 1u: { return light * select(galaxy(origin), radius_ramp(shade), kind == 3u); }
