@@ -219,6 +219,7 @@ Reports from Windows, macOS, AMD and NVIDIA systems are welcome in the
 - [Your own starting conditions](docs/own-files.md): file format, units, examples
 - [How it works](docs/how-it-works.md): method, limits, tests, code overview
 - [Speed and accuracy](docs/benchmarks.md): benchmark results
+- [Instructions for agents](AGENTS.md): for AI agents that use or change the program
 
 ## License
 
