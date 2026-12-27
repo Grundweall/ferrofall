@@ -97,9 +97,9 @@ integrates in the scale factor with exact kick and drift factors.
   shells (Hernquist & Quinn 1988).
 - **`cosmic`**: The cosmic web in a sphere of 40 Mpc/h radius, from redshift 49 to today: Planck 2018
   cosmology, second-order Lagrangian initial conditions, comoving integration.
-- **`collapse`**: A cold, slowly rotating sphere collapses, fragments and relaxes violently. A torture test
-  for the time step.
-- **`plummer`**: A star cluster in exact equilibrium. Nothing should happen, and nothing does.
+- **`collapse`**: A cold, slowly rotating sphere collapses, fragments and undergoes violent relaxation. Tests
+  the time step control.
+- **`plummer`**: A star cluster in exact equilibrium, used as a test case.
 
 ## Picture
 
