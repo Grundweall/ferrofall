@@ -47,7 +47,7 @@ impl Gpu {
         // Ask for everything the adapter offers: the tree and list buffers for multi-million
         // particle runs exceed the portable 128 MiB storage-binding default.
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("nbodysim"),
+            label: Some("ferrofall"),
             required_features: REQUIRED | (adapter.features() & OPTIONAL),
             required_limits: adapter.limits(),
             memory_hints: wgpu::MemoryHints::Performance,

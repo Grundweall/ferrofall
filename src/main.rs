@@ -2,18 +2,18 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use anyhow::{Context, Result, bail, ensure};
-use nbodysim::scenario::{Coloring, Scenario};
-use nbodysim::sort::MAX_BODIES;
-use nbodysim::{app, bench, film};
+use ferrofall::scenario::{Coloring, Scenario};
+use ferrofall::sort::MAX_BODIES;
+use ferrofall::{app, bench, film};
 
 const HELP: &str = "\
-Gravitational N-body simulation in real time, entirely on the GPU.
+Ferrofall: gravitational N-body simulation in real time, entirely on the GPU.
 
 Usage:
-  nbodysim [SCENARIO] [OPTIONS]               open the window
-  nbodysim render [SCENARIO] -o FILE [...]    make a picture (.png) or a film (.mp4)
-  nbodysim bench [SCENARIO] [OPTIONS]         measure speed and accuracy; without any
-                                              arguments, a full report
+  ferrofall [SCENARIO] [OPTIONS]               open the window
+  ferrofall render [SCENARIO] -o FILE [...]    make a picture (.png) or a film (.mp4)
+  ferrofall bench [SCENARIO] [OPTIONS]         measure speed and accuracy; without any
+                                               arguments, a full report
 
 Scenarios:
   merger    two disk galaxies collide (default)

@@ -1,10 +1,10 @@
 //! The GPU sort must agree exactly with a stable CPU sort on the same keys.
 
+use ferrofall::bodies::{Bodies, Epoch};
+use ferrofall::gpu::{Gpu, Profiler};
+use ferrofall::hilbert::Grid;
+use ferrofall::sort::Sorter;
 use glam::DVec3;
-use nbodysim::bodies::{Bodies, Epoch};
-use nbodysim::gpu::{Gpu, Profiler};
-use nbodysim::hilbert::Grid;
-use nbodysim::sort::Sorter;
 
 const OFFSET: [u8; 3] = [77, 230, 0];
 

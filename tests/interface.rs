@@ -3,12 +3,12 @@
 use egui::{
     Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, pos2, vec2,
 };
-use nbodysim::camera::Camera;
-use nbodysim::gpu::{Gpu, Profiler};
-use nbodysim::render::Look;
-use nbodysim::scenario::{Coloring, Scenario, Setup};
-use nbodysim::sim::Simulation;
-use nbodysim::ui::{self, Action, Controls, Overlay, Status, World};
+use ferrofall::camera::Camera;
+use ferrofall::gpu::{Gpu, Profiler};
+use ferrofall::render::Look;
+use ferrofall::scenario::{Coloring, Scenario, Setup};
+use ferrofall::sim::Simulation;
+use ferrofall::ui::{self, Action, Controls, Overlay, Status, World};
 
 struct Bench {
     ctx: egui::Context,

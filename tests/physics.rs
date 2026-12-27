@@ -1,14 +1,14 @@
 //! The physics, checked against theory and against direct summation in double precision.
 
-use nbodysim::bodies::{Bodies, Epoch};
-use nbodysim::direct::{self, ErrorStats};
-use nbodysim::gpu::{Gpu, Profiler};
-use nbodysim::render::Look;
-use nbodysim::rng::Rng;
-use nbodysim::scenario::cosmology::PLANCK;
-use nbodysim::scenario::{Scenario, Setup, Units};
-use nbodysim::sim::Simulation;
-use nbodysim::solver::{Accuracy, Solver, Tally};
+use ferrofall::bodies::{Bodies, Epoch};
+use ferrofall::direct::{self, ErrorStats};
+use ferrofall::gpu::{Gpu, Profiler};
+use ferrofall::render::Look;
+use ferrofall::rng::Rng;
+use ferrofall::scenario::cosmology::PLANCK;
+use ferrofall::scenario::{Scenario, Setup, Units};
+use ferrofall::sim::Simulation;
+use ferrofall::solver::{Accuracy, Solver, Tally};
 
 /// Forces on all bodies, and how they were computed.
 fn solve(gpu: &Gpu, pos: &[[f32; 4]], accuracy: Accuracy) -> (Vec<[f32; 4]>, Tally) {
@@ -305,7 +305,7 @@ fn planets_keep_their_orbits() {
 /// A comoving sphere on a lattice, compressed by `squeeze`, with the matching growing-mode
 /// velocities. Cosmological runs start like this, save for the pattern of the fluctuations.
 fn comoving_sphere(squeeze: f64, a: f64) -> (Setup, f64) {
-    use nbodysim::scenario::cosmology::RADIUS;
+    use ferrofall::scenario::cosmology::RADIUS;
     let cells = 40i32;
     let spacing = 2.0 * RADIUS / f64::from(cells);
     let mut points = Vec::new();

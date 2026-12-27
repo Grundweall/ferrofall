@@ -116,7 +116,7 @@ struct Screen {
 impl Screen {
     fn new(event_loop: &ActiveEventLoop, fullscreen: bool) -> Result<Self> {
         let attributes = Window::default_attributes()
-            .with_title("nbodysim")
+            .with_title("Ferrofall")
             .with_inner_size(LogicalSize::new(1600, 1000))
             .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
         let window = Arc::new(event_loop.create_window(attributes)?);
@@ -378,7 +378,7 @@ impl Session {
             None => Renderer::new(gpu, self.screen.config.format, &sim, &setup),
         };
         log::info!("{} set up in {:.0?}", scenario.name(), started.elapsed());
-        self.screen.window.set_title(&format!("{} \u{2013} nbodysim", scenario.name()));
+        self.screen.window.set_title(&format!("{} \u{2013} Ferrofall", scenario.name()));
         if let Some(tolerance) = self.tolerance.take() {
             sim.accuracy.tolerance = tolerance;
         }
@@ -612,7 +612,7 @@ impl Session {
             self.done = true;
         }
         if let (Some(capture), Some(run)) = (still, &self.run) {
-            let name = format!("nbodysim-{}-{:06}.png", run.scenario.slug(), run.sim.steps());
+            let name = format!("ferrofall-{}-{:06}.png", run.scenario.slug(), run.sim.steps());
             let picture = capture.read(gpu);
             let message = match picture.save_png(name.as_ref()) {
                 Ok(()) => format!("Saved {name}"),

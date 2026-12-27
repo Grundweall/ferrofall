@@ -653,6 +653,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrofall"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "env_logger",
+ "glam",
+ "log",
+ "png",
+ "pollster",
+ "rayon",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1205,25 +1224,6 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.24",
-]
-
-[[package]]
-name = "nbodysim"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "env_logger",
- "glam",
- "log",
- "png",
- "pollster",
- "rayon",
- "wgpu",
- "winit",
 ]
 
 [[package]]
