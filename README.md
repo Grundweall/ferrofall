@@ -263,3 +263,10 @@ The only irregularity is the comparison with direct summation every four seconds
 | [src/render.rs](src/render.rs), [shaders/project.wgsl](shaders/project.wgsl), [splat](shaders/splat.wgsl), [image](shaders/image.wgsl) | the picture |
 | [src/app.rs](src/app.rs), [src/pace.rs](src/pace.rs), [src/ui.rs](src/ui.rs), [src/plot.rs](src/plot.rs) | window, frame pacing, panels |
 | [src/film.rs](src/film.rs), [src/bench.rs](src/bench.rs) | the `render` and `bench` commands |
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in this work,
+as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or
+conditions.
